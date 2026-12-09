@@ -1,0 +1,54 @@
+name: Memecoin Hunter Scanner
+
+on:
+  schedule:
+    # اجرای خودکار هر ۱۰ دقیقه
+    - cron: "*/10 * * * *"
+  # اجرای دستی با امکان تست فوری پیام سلامت
+  workflow_dispatch:
+    inputs:
+      force_heartbeat:
+        description: "ارسال فوری پیام گزارش سلامت (تست Heartbeat)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: memecoin-scanner-run
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Run memecoin scanner
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          FORCE_HEARTBEAT: ${{ inputs.force_heartbeat || 'false' }}
+        run: python scanner.py
+
+      - name: Commit updated state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for f in alerted_tokens.json bot_state.json; do
+            [ -f "$f" ] && git add "$f"
+          done
+          git diff --staged --quiet || git commit -m "chore: update scanner cache and state [skip ci]"
+          git push
